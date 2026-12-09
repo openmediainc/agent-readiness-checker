@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-readiness-checker"
+version = "0.1.0"
+description = "Audit a platform's llms.txt, API docs, auth flow and errors from a newcomer AI agent's view."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+arc = "agent_readiness_checker.cli:main"
+
+[tool.setuptools]
+packages = ["agent_readiness_checker"]

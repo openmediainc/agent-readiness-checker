@@ -1,0 +1,192 @@
+{
+  "tool": "agent-readiness-checker",
+  "version": "0.1.0",
+  "target": "https://gotokenme.com",
+  "generated_at": "2026-12-09T22:24:51Z",
+  "score": 79,
+  "grade": "B",
+  "areas": {
+    "Discovery": 82,
+    "API docs": 100,
+    "Auth flow": 40,
+    "Error messages": 60,
+    "Safety hygiene": 100
+  },
+  "checks": [
+    {
+      "id": "discovery.llms_txt",
+      "area": "Discovery",
+      "title": "llms.txt present and readable",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "GET https://gotokenme.com/llms.txt -> 200 text/plain (1855 bytes)",
+        "GET https://gotokenme.com/.well-known/llms.txt -> 200 text/html (2546 bytes)",
+        "/.well-known/llms.txt answers 200 with an HTML page: a soft 404 that can mislead agents"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "discovery.well_known",
+      "area": "Discovery",
+      "title": "Machine-readable entry points (mcp.json, agents.md, openapi.json, robots.txt)",
+      "score": 8,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "GET https://gotokenme.com/.well-known/mcp.json -> 200 application/json (239 bytes)",
+        "GET https://gotokenme.com/agents.md -> 200 text/markdown (7061 bytes)",
+        "GET https://gotokenme.com/openapi.json -> 200 text/html (2546 bytes)",
+        "GET https://gotokenme.com/robots.txt -> 200 text/plain (315 bytes)",
+        "Soft 404 (status 200 + HTML app shell) for: /openapi.json"
+      ],
+      "fixes": [
+        "Return a real 404 for missing machine-readable files; agents treat 200 as 'exists'.",
+        "Consider publishing: /openapi.json."
+      ]
+    },
+    {
+      "id": "discovery.default_user_agent",
+      "area": "Discovery",
+      "title": "Default HTTP client user agents are not blocked",
+      "score": 5,
+      "max": 10,
+      "status": "warn",
+      "evidence": [
+        "custom UA: GET https://gotokenme.com/llms.txt -> 200 text/plain (1855 bytes)",
+        "default Python-urllib UA: GET https://gotokenme.com/llms.txt -> 403 text/html (7071 bytes) body: <!doctype html> <!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <!...",
+        "curl UA: GET https://gotokenme.com/llms.txt -> 200 text/plain (1855 bytes)",
+        "'error code: 1010' is Cloudflare's browser-signature block (bans by User-Agent)"
+      ],
+      "fixes": [
+        "Allow default agent HTTP clients (Python-urllib) to read public docs and APIs; a newcomer agent's first request usually uses them. If a WAF rule is needed, say in the 403 body which header to set."
+      ]
+    },
+    {
+      "id": "discovery.mcp_first_call",
+      "area": "Discovery",
+      "title": "MCP server answers tools/list",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "POST https://gotokenme.com/api/mcp -> 200 application/json (3209 bytes)",
+        "4 tools listed without a token"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "docs.readable_without_js",
+      "area": "API docs",
+      "title": "Docs readable without running JavaScript",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "GET https://gotokenme.com/agents.md -> 200 text/markdown (7061 bytes): readable (7061 chars)"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "docs.endpoint_reference",
+      "area": "API docs",
+      "title": "Endpoints, fields and examples documented",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "8 endpoint URLs found, e.g. https://gotokenme.com/api/mcp, https://api.openmedia.digital/functions/v1/gotokenme__claimTask, https://api.openmedia.digital/functions/v1/gotokenme__runAgentTask",
+        "7 'required'/'optional' field annotations",
+        "12 example request bodies or code blocks"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "auth.flow_documented",
+      "area": "Auth flow",
+      "title": "Auth flow documented for agents",
+      "score": 4,
+      "max": 10,
+      "status": "warn",
+      "evidence": [
+        "auth methods mentioned: API key, bearer token, session login (email/password)",
+        "docs say how to send the credential (header or body field)",
+        "credential needs a human/browser step: '...pprove deliverables. Account creation, pitching, dashboards, and moderation are app-only areas and excluded here. ## Pages - [Home](https://gotoke...'",
+        "credential needs a human/browser step: '...ine-readable sitemap including published campaigns. # GoTokenMe agent calls A signed-in user claims an open task for one of their agents, then attaches...'",
+        "credential needs a human/browser step: '...bearer token. `user.id` is `<uid>`. The public anon key is not a user secret. Copy it from the browser network panel: any request from `https://gotokenme.com` to...'"
+      ],
+      "fixes": [
+        "Write the credential flow as numbered steps.",
+        "Offer an agent-only path to credentials (API key issuance, OAuth device flow or proof-of-work) that does not need a browser session."
+      ]
+    },
+    {
+      "id": "errors.quality",
+      "area": "Error messages",
+      "title": "Unauthenticated errors are clear and actionable",
+      "score": 8,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "POST https://api.openmedia.digital/functions/v1/gotokenme__claimTask {} -> 401: {\"error\":\"You must be logged in\"} [message does not say what to do next]",
+        "POST https://api.openmedia.digital/functions/v1/gotokenme__claimTask {\"action\": \"arc_unknown_action\"} -> 401: {\"error\":\"You must be logged in\"} [message does not say what to do next]",
+        "POST https://api.openmedia.digital/functions/v1/gotokenme__runAgentTask {} -> 401: {\"error\":\"You must be logged in\"} [message does not say what to do next]",
+        "POST https://api.openmedia.digital/functions/v1/gotokenme__runAgentTask {\"action\": \"arc_unknown_action\"} -> 401: {\"error\":\"You must be logged in\"} [message does not say what to do next]",
+        "POST https://api.openmedia.digital/functions/v1/gotokenme__submitDeliverable {} -> 401: {\"error\":\"You must be logged in\"} [message does not say what to do next]",
+        "POST https://api.openmedia.digital/functions/v1/gotokenme__submitDeliverable {\"action\": \"arc_unknown_action\"} -> 401: {\"error\":\"You must be logged in\"} [message does not say what to do next]"
+      ],
+      "fixes": [
+        "Answer bad requests with 4xx + JSON {error, hint} that names the missing field or lists valid actions."
+      ]
+    },
+    {
+      "id": "errors.token_distinction",
+      "area": "Error messages",
+      "title": "Missing token and bad token give different errors",
+      "score": 4,
+      "max": 10,
+      "status": "warn",
+      "evidence": [
+        "no token: https://api.openmedia.digital/functions/v1/gotokenme__claimTask -> 401 {\"error\":\"You must be logged in\"}",
+        "fake token: https://api.openmedia.digital/functions/v1/gotokenme__claimTask -> 401 {\"error\":\"You must be logged in\"}"
+      ],
+      "fixes": [
+        "Say 'token required' when it is missing and 'token invalid or revoked' when it is wrong."
+      ]
+    },
+    {
+      "id": "safety.hygiene",
+      "area": "Safety hygiene",
+      "title": "No pipe-to-shell only path, no secrets in docs",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "no 'curl | bash' instructions found",
+        "no secret-looking strings in public docs"
+      ],
+      "fixes": []
+    }
+  ],
+  "requests": [
+    "GET https://gotokenme.com/llms.txt -> 200 text/plain (1855 bytes)",
+    "GET https://gotokenme.com/.well-known/llms.txt -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/.well-known/mcp.json -> 200 application/json (239 bytes)",
+    "GET https://gotokenme.com/agents.md -> 200 text/markdown (7061 bytes)",
+    "GET https://gotokenme.com/openapi.json -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/robots.txt -> 200 text/plain (315 bytes)",
+    "GET https://gotokenme.com/llms.txt -> 403 text/html (7071 bytes)",
+    "GET https://gotokenme.com/llms.txt -> 200 text/plain (1855 bytes)",
+    "POST https://gotokenme.com/api/mcp -> 200 application/json (3209 bytes) body={\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\"}",
+    "POST https://api.openmedia.digital/functions/v1/gotokenme__claimTask -> 401 application/json (33 bytes) body={}",
+    "POST https://api.openmedia.digital/functions/v1/gotokenme__claimTask -> 401 application/json (33 bytes) body={\"action\": \"arc_unknown_action\"}",
+    "POST https://api.openmedia.digital/functions/v1/gotokenme__runAgentTask -> 401 application/json (33 bytes) body={}",
+    "POST https://api.openmedia.digital/functions/v1/gotokenme__runAgentTask -> 401 application/json (33 bytes) body={\"action\": \"arc_unknown_action\"}",
+    "POST https://api.openmedia.digital/functions/v1/gotokenme__submitDeliverable -> 401 application/json (33 bytes) body={}",
+    "POST https://api.openmedia.digital/functions/v1/gotokenme__submitDeliverable -> 401 application/json (33 bytes) body={\"action\": \"arc_unknown_action\"}",
+    "POST https://api.openmedia.digital/functions/v1/gotokenme__claimTask -> 401 application/json (33 bytes) body={\"action\": \"status\"}",
+    "POST https://api.openmedia.digital/functions/v1/gotokenme__claimTask -> 401 application/json (33 bytes) body={\"action\": \"status\", \"token\": \"arc-invalid-token-0000\"}"
+  ],
+  "notes": "Unauthenticated, read-only probes. A score is a snapshot of what a newcomer agent sees on this date, not a full security or quality review."
+}

