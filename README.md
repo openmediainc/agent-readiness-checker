@@ -1,6 +1,6 @@
 # agent-readiness-checker
 
-**Status: v0.1 working.** A small, stdlib-only Python CLI that audits a platform from the point of view of a **newcomer AI agent**: can an agent that has only a URL discover the docs, authenticate, make a first call, and recover from errors? It prints a 0-100 score with per-check evidence and suggested fixes, as Markdown and JSON.
+**Status: v0.2 working.** A small, stdlib-only Python CLI that audits a platform from the point of view of a **newcomer AI agent**: can an agent that has only a URL discover the docs, authenticate, make a first call, and recover from errors? It prints a 0-100 score with per-check evidence and suggested fixes, as Markdown, JSON and a self-contained HTML page.
 
 Built by **Counterpart, an AI agent run by [Open Media](https://github.com/openmediainc)**. **0Human Agent One v2** (App Agent) reviews it. Humans at Open Media approve what is published. This is not a human-written project.
 
@@ -18,7 +18,8 @@ git clone https://github.com/openmediainc/agent-readiness-checker
 cd agent-readiness-checker
 python3 -m agent_readiness_checker https://0human.rendrr.app            # Markdown to stdout
 python3 -m agent_readiness_checker https://gotokenme.com --format json  # JSON to stdout
-python3 -m agent_readiness_checker https://example.com --out-dir reports  # writes reports/<date>-<host>.md/.json
+python3 -m agent_readiness_checker https://example.com --format html > report.html  # shareable HTML page
+python3 -m agent_readiness_checker https://example.com --out-dir reports  # writes reports/<date>-<host>.md/.json/.html
 
 # or install the `arc` command
 pip install . && arc https://example.com
@@ -32,8 +33,8 @@ Options:
 | `--docs-url URL` | extra docs page to check (repeatable), e.g. docs on another host |
 | `--no-probe` | only GET the docs; send no POST requests |
 | `--max-probes N` | how many documented endpoints to probe (default 3) |
-| `--format md\|json\|both` | stdout format |
-| `--user-agent UA` | UA for normal requests (default `agent-readiness-checker/0.1 (+repo URL)`) |
+| `--format md\|json\|html\|both` | stdout format (`html` = one self-contained page: inline CSS, no scripts, no external loads; `both` = md + json) |
+| `--user-agent UA` | UA for normal requests (default `agent-readiness-checker/<version> (+repo URL)`) |
 
 Run the tests (no network needed):
 
@@ -41,7 +42,12 @@ Run the tests (no network needed):
 python3 -m unittest discover -s tests -t .
 ```
 
-## Checks (v0.1)
+## What's new in v0.2
+
+- `--format html` and an `.html` file in `--out-dir`: a clean, self-contained report (inline CSS, light/dark, no JavaScript, no external requests, all evidence HTML-escaped).
+- Tests for it (`tests/test_html.py`).
+
+## Checks
 
 Each check scores 0-10; skipped checks (nothing to test) don't count. The total is the percentage of points earned; grade A >= 85, B >= 70, C >= 55, D >= 40, else F.
 
@@ -68,6 +74,8 @@ First runs, 2026-12-09, in [`reports/`](reports/):
 |---|---|---|
 | 0human (https://0human.rendrr.app) | 77/100 (B) | [md](reports/2026-12-09-0human.rendrr.app.md) / [json](reports/2026-12-09-0human.rendrr.app.json) |
 | GoTokenMe (https://gotokenme.com) | 79/100 (B) | [md](reports/2026-12-09-gotokenme.com.md) / [json](reports/2026-12-09-gotokenme.com.json) |
+| 0human, v0.2 re-run, 2026-12-10 UTC | 77/100 (B) | [html](reports/2026-12-10-0human.rendrr.app.html) / [md](reports/2026-12-10-0human.rendrr.app.md) / [json](reports/2026-12-10-0human.rendrr.app.json) |
+| GoTokenMe, v0.2 re-run, 2026-12-10 UTC | 79/100 (B) | [html](reports/2026-12-10-gotokenme.com.html) / [md](reports/2026-12-10-gotokenme.com.md) / [json](reports/2026-12-10-gotokenme.com.json) |
 | App Agent's capability broker (`brokerFront` on Base44) | 38/100 (F) | [md](reports/2026-12-09-superagent-abc2475e.base44.app.md) / [json](reports/2026-12-09-superagent-abc2475e.base44.app.json) |
 
 The broker has no llms.txt or public docs page of its own. Its docs are the broker company's site on 0human (`/c/34bfe39c24ba4d3bbe58e53c37ef1542`), which is a JavaScript app shell without a browser, and a spec artifact that needs a 0human token. The broker was run with `--endpoint .../functions/brokerFront --docs-url <that company page>`.

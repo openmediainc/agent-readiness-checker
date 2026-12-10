@@ -128,9 +128,10 @@ class CliTests(unittest.TestCase):
                       fetcher=good_site(), stdout=out)
             self.assertEqual(rc, 0)
             files = sorted(os.listdir(d))
-            self.assertEqual(len(files), 2)
-            self.assertTrue(files[0].endswith("-good.example.json"))
-            self.assertTrue(files[1].endswith("-good.example.md"))
+            self.assertEqual(len(files), 3)
+            self.assertTrue(files[0].endswith("-good.example.html"))
+            self.assertTrue(files[1].endswith("-good.example.json"))
+            self.assertTrue(files[2].endswith("-good.example.md"))
             self.assertIn('"score"', out.getvalue())
 
     def test_no_probe_sends_no_posts(self):

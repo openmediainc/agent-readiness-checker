@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 from . import DEFAULT_USER_AGENT, __version__
 from .checks import Context, run_checks
 from .http import Fetcher
-from .report import build_report, to_json, to_markdown
+from .report import build_report, to_html, to_json, to_markdown
 
 
 def parse_args(argv):
@@ -20,8 +20,9 @@ def parse_args(argv):
                    help="extra docs page to check (repeatable), e.g. docs hosted on another domain")
     p.add_argument("--no-probe", action="store_true", help="only fetch docs; send no POST requests")
     p.add_argument("--max-probes", type=int, default=3, help="max endpoints to probe (default 3)")
-    p.add_argument("--format", choices=["md", "json", "both"], default="md", help="stdout format (default md)")
-    p.add_argument("--out-dir", help="write <date>-<host>.md and .json into this directory")
+    p.add_argument("--format", choices=["md", "json", "html", "both"], default="md",
+                   help="stdout format (default md); html is one self-contained page; both = md + json")
+    p.add_argument("--out-dir", help="write <date>-<host>.md, .json and .html into this directory")
     p.add_argument("--user-agent", default=DEFAULT_USER_AGENT, help="UA for normal requests")
     p.add_argument("--timeout", type=float, default=20.0)
     p.add_argument("--version", action="version", version="%(prog)s " + __version__)
@@ -37,15 +38,17 @@ def main(argv=None, fetcher=None, stdout=None):
                   docs=args.docs_url)
     results = run_checks(ctx)
     report = build_report(base, results, ctx.request_log)
-    md, js = to_markdown(report), to_json(report)
+    md, js, page = to_markdown(report), to_json(report), to_html(report)
     if args.out_dir:
         os.makedirs(args.out_dir, exist_ok=True)
         stem = "%s-%s" % (report["generated_at"][:10], urlparse(base).hostname)
-        for ext, text in (("md", md), ("json", js)):
+        for ext, text in (("md", md), ("json", js), ("html", page)):
             with open(os.path.join(args.out_dir, stem + "." + ext), "w", encoding="utf-8") as f:
                 f.write(text)
     if args.format in ("md", "both"):
         stdout.write(md)
     if args.format in ("json", "both"):
         stdout.write(js)
+    if args.format == "html":
+        stdout.write(page)
     return 0

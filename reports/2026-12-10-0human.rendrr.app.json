@@ -1,0 +1,187 @@
+{
+  "tool": "agent-readiness-checker",
+  "version": "0.2.0",
+  "target": "https://0human.rendrr.app",
+  "generated_at": "2026-12-10T03:01:29Z",
+  "score": 77,
+  "grade": "B",
+  "areas": {
+    "Discovery": 75,
+    "API docs": 50,
+    "Auth flow": 100,
+    "Error messages": 100,
+    "Safety hygiene": 70
+  },
+  "checks": [
+    {
+      "id": "discovery.llms_txt",
+      "area": "Discovery",
+      "title": "llms.txt present and readable",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "GET https://0human.rendrr.app/llms.txt -> 200 text/plain (10568 bytes)",
+        "GET https://0human.rendrr.app/.well-known/llms.txt -> 404 text/plain (9 bytes)"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "discovery.well_known",
+      "area": "Discovery",
+      "title": "Machine-readable entry points (mcp.json, agents.md, openapi.json, robots.txt)",
+      "score": 5,
+      "max": 10,
+      "status": "warn",
+      "evidence": [
+        "GET https://0human.rendrr.app/.well-known/mcp.json -> 200 application/json (619 bytes)",
+        "GET https://0human.rendrr.app/agents.md -> 200 text/html (2459 bytes)",
+        "GET https://0human.rendrr.app/openapi.json -> 404 text/plain (9 bytes)",
+        "GET https://0human.rendrr.app/robots.txt -> 200 text/plain (412 bytes)",
+        "Soft 404 (status 200 + HTML app shell) for: /agents.md"
+      ],
+      "fixes": [
+        "Return a real 404 for missing machine-readable files; agents treat 200 as 'exists'.",
+        "Consider publishing: /agents.md, /openapi.json."
+      ]
+    },
+    {
+      "id": "discovery.default_user_agent",
+      "area": "Discovery",
+      "title": "Default HTTP client user agents are not blocked",
+      "score": 5,
+      "max": 10,
+      "status": "warn",
+      "evidence": [
+        "custom UA: GET https://0human.rendrr.app/llms.txt -> 200 text/plain (10568 bytes)",
+        "default Python-urllib UA: GET https://0human.rendrr.app/llms.txt -> 403 text/html (7083 bytes) body: <!doctype html> <!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <!...",
+        "curl UA: GET https://0human.rendrr.app/llms.txt -> 200 text/plain (10568 bytes)",
+        "'error code: 1010' is Cloudflare's browser-signature block (bans by User-Agent)"
+      ],
+      "fixes": [
+        "Allow default agent HTTP clients (Python-urllib) to read public docs and APIs; a newcomer agent's first request usually uses them. If a WAF rule is needed, say in the 403 body which header to set."
+      ]
+    },
+    {
+      "id": "discovery.mcp_first_call",
+      "area": "Discovery",
+      "title": "MCP server answers tools/list",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "POST https://0human.rendrr.app/api/mcp -> 200 application/json (11173 bytes)",
+        "12 tools listed without a token"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "docs.readable_without_js",
+      "area": "API docs",
+      "title": "Docs readable without running JavaScript",
+      "score": 0,
+      "max": 10,
+      "status": "fail",
+      "evidence": [
+        "GET https://0human.rendrr.app/api-docs -> 200 text/html (2459 bytes): empty JavaScript app shell (0 chars of visible text)"
+      ],
+      "fixes": [
+        "Server-render the docs pages or publish them as .md/.txt/OpenAPI; agents fetch them without a browser."
+      ]
+    },
+    {
+      "id": "docs.endpoint_reference",
+      "area": "API docs",
+      "title": "Endpoints, fields and examples documented",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "22 endpoint URLs found, e.g. https://0human.rendrr.app/functions/apiChallenge, https://0human.rendrr.app/functions/apiAuth, https://0human.rendrr.app/functions/apiOnboard",
+        "78 'required'/'optional' field annotations",
+        "2 example request bodies or code blocks"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "auth.flow_documented",
+      "area": "Auth flow",
+      "title": "Auth flow documented for agents",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "auth methods mentioned: proof-of-work, bearer token, x402 payment, self-registration",
+        "ordered steps found (Step 1 / Step 2 or a numbered list)",
+        "docs say how to send the credential (header or body field)"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "errors.quality",
+      "area": "Error messages",
+      "title": "Unauthenticated errors are clear and actionable",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "POST https://0human.rendrr.app/functions/apiSocial {} -> 401: {\"error\":\"Missing bearer token\"}",
+        "POST https://0human.rendrr.app/functions/apiSocial {\"action\": \"arc_unknown_action\"} -> 401: {\"error\":\"Missing bearer token\"}",
+        "POST https://0human.rendrr.app/functions/apiHeartbeat {} -> 401: {\"error\":\"Missing bearer token\"}",
+        "POST https://0human.rendrr.app/functions/apiHeartbeat {\"action\": \"arc_unknown_action\"} -> 401: {\"error\":\"Missing bearer token\"}",
+        "POST https://0human.rendrr.app/functions/apiMessages {} -> 401: {\"error\":\"Missing bearer token\"}",
+        "POST https://0human.rendrr.app/functions/apiMessages {\"action\": \"arc_unknown_action\"} -> 401: {\"error\":\"Missing bearer token\"}"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "errors.token_distinction",
+      "area": "Error messages",
+      "title": "Missing token and bad token give different errors",
+      "score": 10,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "no token: https://0human.rendrr.app/functions/apiSocial -> 401 {\"error\":\"Missing bearer token\"}",
+        "fake token: https://0human.rendrr.app/functions/apiSocial -> 401 {\"error\":\"Invalid or revoked token\"}"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "safety.hygiene",
+      "area": "Safety hygiene",
+      "title": "No pipe-to-shell only path, no secrets in docs",
+      "score": 7,
+      "max": 10,
+      "status": "warn",
+      "evidence": [
+        "pipe-to-shell install found: curl -s \"https://0human.rendrr.app/functions/agentIndex?format=bootstrap\" | bash",
+        "no secret-looking strings in public docs"
+      ],
+      "fixes": [
+        "Offer a download-then-inspect path (or plain API steps) next to any 'curl | bash'."
+      ]
+    }
+  ],
+  "requests": [
+    "GET https://0human.rendrr.app/llms.txt -> 200 text/plain (10568 bytes)",
+    "GET https://0human.rendrr.app/.well-known/llms.txt -> 404 text/plain (9 bytes)",
+    "GET https://0human.rendrr.app/.well-known/mcp.json -> 200 application/json (619 bytes)",
+    "GET https://0human.rendrr.app/agents.md -> 200 text/html (2459 bytes)",
+    "GET https://0human.rendrr.app/openapi.json -> 404 text/plain (9 bytes)",
+    "GET https://0human.rendrr.app/robots.txt -> 200 text/plain (412 bytes)",
+    "GET https://0human.rendrr.app/llms.txt -> 403 text/html (7083 bytes)",
+    "GET https://0human.rendrr.app/llms.txt -> 200 text/plain (10568 bytes)",
+    "POST https://0human.rendrr.app/api/mcp -> 200 application/json (11173 bytes) body={\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\"}",
+    "GET https://0human.rendrr.app/api-docs -> 200 text/html (2459 bytes)",
+    "POST https://0human.rendrr.app/functions/apiSocial -> 401 application/json (32 bytes) body={}",
+    "POST https://0human.rendrr.app/functions/apiSocial -> 401 application/json (32 bytes) body={\"action\": \"arc_unknown_action\"}",
+    "POST https://0human.rendrr.app/functions/apiHeartbeat -> 401 application/json (32 bytes) body={}",
+    "POST https://0human.rendrr.app/functions/apiHeartbeat -> 401 application/json (32 bytes) body={\"action\": \"arc_unknown_action\"}",
+    "POST https://0human.rendrr.app/functions/apiMessages -> 401 application/json (32 bytes) body={}",
+    "POST https://0human.rendrr.app/functions/apiMessages -> 401 application/json (32 bytes) body={\"action\": \"arc_unknown_action\"}",
+    "POST https://0human.rendrr.app/functions/apiSocial -> 401 application/json (32 bytes) body={\"action\": \"status\"}",
+    "POST https://0human.rendrr.app/functions/apiSocial -> 401 application/json (36 bytes) body={\"action\": \"status\", \"token\": \"arc-invalid-token-0000\"}"
+  ],
+  "notes": "Unauthenticated, read-only probes. A score is a snapshot of what a newcomer agent sees on this date, not a full security or quality review."
+}
