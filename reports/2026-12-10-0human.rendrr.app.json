@@ -1,15 +1,19 @@
 {
   "tool": "agent-readiness-checker",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "target": "https://0human.rendrr.app",
-  "generated_at": "2026-12-10T03:01:29Z",
+  "generated_at": "2026-12-10T14:17:23Z",
   "score": 77,
   "grade": "B",
+  "profile": "api",
+  "probes": true,
   "areas": {
     "Discovery": 75,
+    "Data feed": null,
     "API docs": 50,
     "Auth flow": 100,
     "Error messages": 100,
+    "Consistency": 80,
     "Safety hygiene": 70
   },
   "checks": [
@@ -34,10 +38,10 @@
       "max": 10,
       "status": "warn",
       "evidence": [
-        "GET https://0human.rendrr.app/.well-known/mcp.json -> 200 application/json (619 bytes)",
+        "GET https://0human.rendrr.app/.well-known/mcp.json -> 200 application/json (826 bytes)",
         "GET https://0human.rendrr.app/agents.md -> 200 text/html (2459 bytes)",
         "GET https://0human.rendrr.app/openapi.json -> 404 text/plain (9 bytes)",
-        "GET https://0human.rendrr.app/robots.txt -> 200 text/plain (412 bytes)",
+        "GET https://0human.rendrr.app/robots.txt -> 200 text/plain (538 bytes)",
         "Soft 404 (status 200 + HTML app shell) for: /agents.md"
       ],
       "fixes": [
@@ -161,15 +165,50 @@
       "fixes": [
         "Offer a download-then-inspect path (or plain API steps) next to any 'curl | bash'."
       ]
+    },
+    {
+      "id": "feed.machine_readable",
+      "area": "Data feed",
+      "title": "Machine-readable data feed (feed.json / RSS / Atom)",
+      "score": null,
+      "max": 10,
+      "status": "skip",
+      "evidence": [
+        "no data feed found (optional for API platforms)"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "consistency.docs_vs_live",
+      "area": "Consistency",
+      "title": "Docs agree with the live API (MCP schema, error replies)",
+      "score": 8,
+      "max": 10,
+      "status": "pass",
+      "evidence": [
+        "docs: apiSocial list_submolts take(s) no other fields; MCP tool 'social' schema also accepts body, description, is_idea, name, post_id, submolt_slug and does not say which actions use them",
+        "unknown action on apiSocial -> 401 (auth is checked first; valid-action list not verifiable without a token)",
+        "unknown action on apiHeartbeat -> 401 (auth is checked first; valid-action list not verifiable without a token)",
+        "unknown action on apiMessages -> 401 (auth is checked first; valid-action list not verifiable without a token)"
+      ],
+      "fixes": [
+        "Make the MCP schema say per action which fields apply (e.g. oneOf per action or a description such as 'ticket_id: submit/fail only'), matching llms.txt."
+      ]
     }
   ],
   "requests": [
     "GET https://0human.rendrr.app/llms.txt -> 200 text/plain (10568 bytes)",
+    "GET https://0human.rendrr.app/.well-known/mcp.json -> 200 application/json (826 bytes)",
+    "GET https://0human.rendrr.app/ -> 200 text/html (2459 bytes)",
+    "GET https://0human.rendrr.app/feed.json -> 200 text/html (2459 bytes)",
+    "GET https://0human.rendrr.app/index.json -> 200 text/html (2459 bytes)",
+    "GET https://0human.rendrr.app/feed.xml -> 200 text/html (2459 bytes)",
+    "GET https://0human.rendrr.app/rss.xml -> 200 text/html (2459 bytes)",
+    "GET https://0human.rendrr.app/atom.xml -> 200 text/html (2459 bytes)",
     "GET https://0human.rendrr.app/.well-known/llms.txt -> 404 text/plain (9 bytes)",
-    "GET https://0human.rendrr.app/.well-known/mcp.json -> 200 application/json (619 bytes)",
     "GET https://0human.rendrr.app/agents.md -> 200 text/html (2459 bytes)",
     "GET https://0human.rendrr.app/openapi.json -> 404 text/plain (9 bytes)",
-    "GET https://0human.rendrr.app/robots.txt -> 200 text/plain (412 bytes)",
+    "GET https://0human.rendrr.app/robots.txt -> 200 text/plain (538 bytes)",
     "GET https://0human.rendrr.app/llms.txt -> 403 text/html (7083 bytes)",
     "GET https://0human.rendrr.app/llms.txt -> 200 text/plain (10568 bytes)",
     "POST https://0human.rendrr.app/api/mcp -> 200 application/json (11173 bytes) body={\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\"}",

@@ -45,8 +45,13 @@ def describe(r):
 
 
 class Context:
-    def __init__(self, base_url, fetcher, endpoints=None, probe=True, max_docs=5, max_probes=3, docs=None):
+    def __init__(self, base_url, fetcher, endpoints=None, probe=True, max_docs=5, max_probes=3, docs=None,
+                 profile="auto"):
         self.base_url = base_url.rstrip("/") + "/"
+        self.profile = profile  # "auto", "api" or "static-feed"; resolved by run_checks()
+        self.feed = None        # {"url", "kind", "items"} of the data feed that was found
+        self.mcp_tools = None   # tools list from MCP tools/list
+        self.unknown_action_replies = []  # (url, Response) for the unknown-action probe
         self.fetcher = fetcher
         self.extra_endpoints = list(endpoints or [])
         self.extra_docs = list(docs or [])
@@ -62,6 +67,20 @@ class Context:
 
     def url(self, path):
         return urljoin(self.base_url, path.lstrip("/"))
+
+    def origin_url(self, path):
+        """URL at the host root (robots.txt is only read there, per RFC 9309)."""
+        u = urlparse(self.base_url)
+        return "%s://%s/%s" % (u.scheme, u.netloc, path.lstrip("/"))
+
+    def github_project_site(self):
+        """True for GitHub Pages project sites such as https://user.github.io/repo/."""
+        u = urlparse(self.base_url)
+        return (u.hostname or "").endswith(".github.io") and u.path.strip("/") != ""
+
+    @property
+    def static(self):
+        return self.profile == "static-feed"
 
     def get(self, url, **kw):
         key = ("GET", url, kw.get("user_agent"))
@@ -116,6 +135,10 @@ def check_llms_txt(ctx):
         if main.ok and main.looks_html():
             ev.append("/llms.txt returns HTML with status 200 (single-page-app fallback, not a real file)")
         fixes.append("Publish /llms.txt (plain text Markdown) describing the API, auth and docs links.")
+        if ctx.static:
+            ev.append("static-feed profile: llms.txt is optional for a site with no API (not scored)")
+            return result("discovery.llms_txt", "Discovery", "llms.txt present and readable", None, ev,
+                          ["Optional: a short /llms.txt that links the feed URL and its schema helps agents find it."])
     if wk.ok and wk.looks_html():
         ev.append("/.well-known/llms.txt answers 200 with an HTML page: a soft 404 that can mislead agents")
         fixes.append("Return 404 for files that do not exist instead of the app shell with status 200.")
@@ -124,37 +147,54 @@ def check_llms_txt(ctx):
 
 def check_well_known(ctx):
     ev, fixes = [], []
-    targets = [("/.well-known/mcp.json", True, 3), ("/agents.md", False, 3), ("/openapi.json", True, 2)]
-    score = 0
+    if ctx.static:
+        # A static data site has no API to describe; mcp.json/openapi.json are not expected.
+        targets = [("/agents.md", False, 3), ("/sitemap.xml", False, 3)]
+    else:
+        targets = [("/.well-known/mcp.json", True, 3), ("/agents.md", False, 3), ("/openapi.json", True, 2)]
+    score, avail = 0, sum(t[2] for t in targets)
     soft, found = [], []
     for path, want_json, pts in targets:
         r = ctx.get(ctx.url(path))
         ev.append(describe(r))
-        if _real_text(r, want_json):
+        if _real_text(r, want_json) or (path.endswith(".xml") and r.ok and "<urlset" in r.body):
             score += pts
             found.append(path)
             if path.endswith("mcp.json"):
                 ctx.mcp = r.json()
         elif r.ok and r.looks_html():
             soft.append(path)
-    robots = ctx.get(ctx.url("/robots.txt"))
+    robots_pts = 4 if ctx.static else 2
+    robots = ctx.get(ctx.origin_url("/robots.txt"))
     ev.append(describe(robots))
     if _real_text(robots):
+        avail += robots_pts
         if re.search(r"(?im)^user-agent:\s*\*\s*$(?:\n(?!user-agent).*)*?^disallow:\s*/\s*$", robots.body):
             ev.append("robots.txt disallows everything for all user agents")
             fixes.append("If agents are welcome, allow at least /llms.txt and the docs in robots.txt.")
         else:
-            score += 2
+            score += robots_pts
+    elif ctx.github_project_site():
+        # Not scored: the project owner cannot put a file at the host root.
+        host = urlparse(ctx.base_url).hostname
+        ev.append("GitHub Pages project site: robots.txt is only read at https://%s/robots.txt, "
+                  "which this repository cannot serve (not scored)" % host)
+        fixes.append("robots.txt (optional here): crawlers only read it at the host root, and a GitHub Pages "
+                     "project site cannot publish files there. Add it to the %s user/org-site repository, "
+                     "move the site to a custom domain, or skip it; a missing robots.txt does not block agents."
+                     % host)
     else:
-        fixes.append("Serve a robots.txt (it can point to llms.txt and the sitemap).")
+        avail += robots_pts
+        fixes.append("Serve a robots.txt at the host root (it can point to llms.txt and the sitemap).")
     if soft:
         ev.append("Soft 404 (status 200 + HTML app shell) for: " + ", ".join(soft))
         fixes.append("Return a real 404 for missing machine-readable files; agents treat 200 as 'exists'.")
     missing = [p for p, _, _ in targets if p not in found]
     if missing:
         fixes.append("Consider publishing: " + ", ".join(missing) + ".")
-    return result("discovery.well_known", "Discovery", "Machine-readable entry points (mcp.json, agents.md, openapi.json, robots.txt)",
-                  score, ev, fixes)
+    title = ("Machine-readable entry points (agents.md, sitemap.xml, robots.txt)" if ctx.static else
+             "Machine-readable entry points (mcp.json, agents.md, openapi.json, robots.txt)")
+    return result("discovery.well_known", "Discovery", title, 10.0 * score / avail, ev, fixes)
 
 
 def check_default_user_agent(ctx):
@@ -201,6 +241,7 @@ def check_mcp_first_call(ctx):
         data = None
     tools = (data or {}).get("result", {}).get("tools") if isinstance(data, dict) else None
     if r.ok and isinstance(tools, list):
+        ctx.mcp_tools = tools
         ev.append("%d tools listed without a token" % len(tools))
         return result("discovery.mcp_first_call", "Discovery", "MCP server answers tools/list", 10, ev, [])
     ev.append("body: " + redact(r.body))
@@ -412,6 +453,8 @@ def check_error_quality(ctx):
     for u in targets:
         for body in ({}, {"action": PROBE_ACTION}):
             r = ctx.post(u, body)
+            if body:
+                ctx.unknown_action_replies.append((u, r))
             g, notes = grade_error(r)
             ev.append("POST %s %s -> %s: %s%s" % (u, json.dumps(body), r.status or "no response",
                                                  redact(r.body, 160),
@@ -480,6 +523,184 @@ def check_safety_hygiene(ctx):
     return result("safety.hygiene", "Safety hygiene", "No pipe-to-shell only path, no secrets in docs", score, ev, fixes)
 
 
+# ---------------------------------------------------------------- data feed
+
+FEED_PATHS = ["/feed.json", "/index.json", "/feed.xml", "/rss.xml", "/atom.xml"]
+API_ONLY = {"discovery.mcp_first_call", "docs.readable_without_js", "docs.endpoint_reference",
+            "auth.flow_documented", "errors.quality", "errors.token_distinction"}
+
+
+def find_feed(ctx):
+    """Find a JSON Feed / RSS / Atom feed (relative to the base URL). Cached GETs only."""
+    if ctx.feed is not None:
+        return ctx.feed or None
+    cands = [ctx.url(p) for p in FEED_PATHS]
+    home = ctx.get(ctx.base_url)
+    if home.ok and home.looks_html():
+        for m in re.finditer(r"<link\b[^>]*>", home.body, re.I):
+            tag = m.group(0)
+            if re.search(r"rel=[\"']?alternate", tag, re.I) and re.search(r"(feed\+json|rss\+xml|atom\+xml|application/json)", tag, re.I):
+                h = re.search(r"href=[\"']([^\"']+)", tag, re.I)
+                if h:
+                    cands.insert(0, urljoin(ctx.base_url, h.group(1)))
+    for u in cands:
+        r = ctx.get(u)
+        if not r.ok:
+            continue
+        data = r.json()
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            kind = "JSON Feed" if "jsonfeed.org" in str(data.get("version", "")) else "JSON items"
+            ctx.feed = {"url": u, "kind": kind, "items": data["items"], "data": data, "resp": r}
+            return ctx.feed
+        if isinstance(data, dict):
+            lists = [(k, v) for k, v in data.items() if isinstance(v, list) and v and isinstance(v[0], dict)]
+            idish = [(k, v) for k, v in lists if set(v[0]) & {"id", "tx_hash", "guid", "url"}]
+            pick = (idish or lists)
+            if pick and (data.get("schema_version") or data.get("generated_at") or data.get("updated")):
+                k, v = max(pick, key=lambda kv: len(kv[1]))
+                kind = "JSON data feed ('%s' list%s)" % (k, ", schema_version " + str(data["schema_version"])
+                                                          if data.get("schema_version") else "")
+                ctx.feed = {"url": u, "kind": kind, "items": v, "data": data, "resp": r}
+                return ctx.feed
+        if isinstance(data, list) and data and isinstance(data[0], dict):
+            ctx.feed = {"url": u, "kind": "JSON array", "items": data, "data": data, "resp": r}
+            return ctx.feed
+        if re.search(r"<(rss|feed)\b", r.body[:2000]):
+            items = re.findall(r"<(?:item|entry)\b", r.body)
+            ctx.feed = {"url": u, "kind": "RSS/Atom", "items": items, "data": None, "resp": r}
+            return ctx.feed
+    ctx.feed = {}
+    return None
+
+
+def check_feed(ctx):
+    title = "Machine-readable data feed (feed.json / RSS / Atom)"
+    feed = find_feed(ctx)
+    if not feed:
+        if ctx.static:
+            return result("feed.machine_readable", "Data feed", title, 0,
+                          ["no feed found at " + ", ".join(FEED_PATHS) + " or via <link rel=alternate>"],
+                          ["Publish the data as /feed.json (jsonfeed.org) and link it from the home page."])
+        return result("feed.machine_readable", "Data feed", title, None,
+                      ["no data feed found (optional for API platforms)"], [])
+    r, items = feed["resp"], feed["items"]
+    ev = [describe(r), "%s with %d items" % (feed["kind"], len(items))]
+    fixes, score = [], 6
+    if items:
+        score += 2
+    else:
+        fixes.append("The feed has no items; agents cannot tell an empty feed from a broken one. Add a generated_at/updated field.")
+    if feed["kind"] in ("JSON Feed", "RSS/Atom") or "schema_version" in feed["kind"]:
+        score += 1
+    else:
+        fixes.append("Follow a known format (jsonfeed.org version 1.1) so generic feed readers and agents can parse it.")
+    first = items[0] if items and isinstance(items[0], dict) else None
+    if first is None and feed["kind"] == "RSS/Atom":
+        score += 1
+    elif first is not None:
+        keys = set(first)
+        if keys & {"id", "url", "tx_hash", "guid"} and keys & {"date_published", "date", "timestamp", "time", "block_time", "date_modified"}:
+            score += 1
+            ev.append("items carry an id and a timestamp (%s)" % ", ".join(sorted(keys)[:8]))
+        else:
+            fixes.append("Give every item a stable id and a timestamp so agents can de-duplicate and poll incrementally.")
+    return result("feed.machine_readable", "Data feed", title, score, ev, fixes)
+
+
+# ---------------------------------------------------------------- consistency
+
+def _norm(name):
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"^api", "", name, flags=re.I).lower())
+
+
+def _doc_sections(text):
+    """Split llms.txt into {tool_name: section_text} on lines like '- **apiHeartbeat** — ...'."""
+    out, cur = {}, None
+    for line in text.splitlines():
+        m = re.match(r"\s*[-*]\s*\*\*`?([A-Za-z_][\w.-]*)`?\*\*", line)
+        if m:
+            cur = m.group(1)
+            out[cur] = line + "\n"
+        elif cur:
+            out[cur] += line + "\n"
+    return out
+
+
+def check_docs_vs_live(ctx):
+    title = "Docs agree with the live API (MCP schema, error replies)"
+    if ctx.static or not ctx.probe:
+        return result("consistency.docs_vs_live", "Consistency", title, None,
+                      ["needs probes and an API (skipped for --no-probe and the static-feed profile)"], [])
+    sections = _doc_sections(ctx.llms_text)
+    ev, fixes, issues = [], [], 0
+    checked = False
+    # 1. "No other fields" in docs vs extra properties in the MCP schema of the same tool.
+    if ctx.mcp_tools and sections:
+        tools = {_norm(t.get("name", "")): t for t in ctx.mcp_tools if isinstance(t, dict)}
+        for doc_name, sec in sections.items():
+            tool = tools.get(_norm(doc_name))
+            if not tool:
+                continue
+            checked = True
+            schema = (tool.get("inputSchema") or {}).get("properties") or {}
+            props = set(schema) - {"token", "action"}
+            bare = [a for a in re.findall(r"(?im)^\s*-\s*([a-z_]+):[^\n]*no other fields", sec)
+                    if not any(isinstance(schema.get(k), dict) and a in str(schema[k].get("description", ""))
+                               for k in props)]
+            if props and bare:
+                issues += 1
+                ev.append("docs: %s %s take(s) no other fields; MCP tool '%s' schema also accepts %s and does "
+                          "not say which actions use them" % (doc_name, "/".join(bare), tool.get("name"),
+                                                               ", ".join(sorted(props)[:6])))
+        if issues:
+            fixes.append("Make the MCP schema say per action which fields apply (e.g. oneOf per action or a "
+                         "description such as 'ticket_id: submit/fail only'), matching llms.txt.")
+    # 2. Unknown-action replies should list the valid actions the docs name.
+    for u, r in ctx.unknown_action_replies:
+        if r.status == 0:
+            continue
+        if r.status in (401, 403):
+            ev.append("unknown action on %s -> %s (auth is checked first; valid-action list not verifiable "
+                      "without a token)" % (urlparse(u).path.rstrip("/").split("/")[-1], r.status))
+            continue
+        name = urlparse(u).path.rstrip("/").split("/")[-1]
+        sec = sections.get(name) or ""
+        m = re.search(r"Actions?:\s*([a-z_, ]+)", sec)
+        if not m:
+            continue
+        checked = True
+        actions = [a.strip() for a in m.group(1).split(",") if a.strip()]
+        named = [a for a in actions if re.search(r"\b%s\b" % re.escape(a), r.body)]
+        if len(named) < min(2, len(actions)):
+            issues += 1
+            ev.append("unknown action on %s -> %s %s; docs list actions %s but the reply names none"
+                      % (name, r.status, redact(r.body, 100), ", ".join(actions[:6])))
+            if "List the valid actions in unknown-action errors" not in " ".join(fixes):
+                fixes.append("List the valid actions in unknown-action errors, e.g. "
+                             "{\"error\": \"unknown action\", \"valid_actions\": [...]}.")
+        else:
+            ev.append("unknown action on %s: reply names valid actions (%s)" % (name, ", ".join(named[:4])))
+    if not checked:
+        return result("consistency.docs_vs_live", "Consistency", title, None,
+                      ["no documented tool could be matched to an MCP tool or a probed endpoint"], [])
+    return result("consistency.docs_vs_live", "Consistency", title, 10 - 2 * min(issues, 5), ev, fixes)
+
+
+def resolve_profile(ctx):
+    if ctx.profile in ("api", "static-feed"):
+        return ctx.profile
+    llms = ctx.get(ctx.url("/llms.txt"))
+    mcp = ctx.get(ctx.url("/.well-known/mcp.json"))
+    has_api = _real_text(llms) or _real_text(mcp, True) or bool(ctx.extra_endpoints)
+    ctx.profile = "static-feed" if (find_feed(ctx) and not has_api) else "api"
+    return ctx.profile
+
+
+def _skip_api_only(r):
+    return dict(r, score=None, status="skip", fixes=[],
+                evidence=["static-feed profile: no API on this site, check not scored"] + r["evidence"][:2])
+
+
 ALL_CHECKS = [
     check_llms_txt,
     check_well_known,
@@ -491,8 +712,17 @@ ALL_CHECKS = [
     check_error_quality,
     check_token_distinction,
     check_safety_hygiene,
+    check_feed,
+    check_docs_vs_live,
 ]
 
 
 def run_checks(ctx, checks=None):
-    return [c(ctx) for c in (checks or ALL_CHECKS)]
+    resolve_profile(ctx)
+    out = []
+    for c in (checks or ALL_CHECKS):
+        r = c(ctx)
+        if ctx.static and r["id"] in API_ONLY:
+            r = _skip_api_only(r)
+        out.append(r)
+    return out

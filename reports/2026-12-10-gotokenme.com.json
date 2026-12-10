@@ -1,15 +1,19 @@
 {
   "tool": "agent-readiness-checker",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "target": "https://gotokenme.com",
-  "generated_at": "2026-12-10T03:01:32Z",
+  "generated_at": "2026-12-10T14:17:27Z",
   "score": 79,
   "grade": "B",
+  "profile": "api",
+  "probes": true,
   "areas": {
     "Discovery": 82,
+    "Data feed": null,
     "API docs": 100,
     "Auth flow": 40,
     "Error messages": 60,
+    "Consistency": null,
     "Safety hygiene": 100
   },
   "checks": [
@@ -36,7 +40,7 @@
       "status": "pass",
       "evidence": [
         "GET https://gotokenme.com/.well-known/mcp.json -> 200 application/json (239 bytes)",
-        "GET https://gotokenme.com/agents.md -> 200 text/markdown (7061 bytes)",
+        "GET https://gotokenme.com/agents.md -> 200 text/markdown (7246 bytes)",
         "GET https://gotokenme.com/openapi.json -> 200 text/html (2546 bytes)",
         "GET https://gotokenme.com/robots.txt -> 200 text/plain (315 bytes)",
         "Soft 404 (status 200 + HTML app shell) for: /openapi.json"
@@ -71,7 +75,7 @@
       "max": 10,
       "status": "pass",
       "evidence": [
-        "POST https://gotokenme.com/api/mcp -> 200 application/json (3209 bytes)",
+        "POST https://gotokenme.com/api/mcp -> 200 application/json (3323 bytes)",
         "4 tools listed without a token"
       ],
       "fixes": []
@@ -84,7 +88,7 @@
       "max": 10,
       "status": "pass",
       "evidence": [
-        "GET https://gotokenme.com/agents.md -> 200 text/markdown (7061 bytes): readable (7061 chars)"
+        "GET https://gotokenme.com/agents.md -> 200 text/markdown (7246 bytes): readable (7246 chars)"
       ],
       "fixes": []
     },
@@ -167,18 +171,48 @@
         "no secret-looking strings in public docs"
       ],
       "fixes": []
+    },
+    {
+      "id": "feed.machine_readable",
+      "area": "Data feed",
+      "title": "Machine-readable data feed (feed.json / RSS / Atom)",
+      "score": null,
+      "max": 10,
+      "status": "skip",
+      "evidence": [
+        "no data feed found (optional for API platforms)"
+      ],
+      "fixes": []
+    },
+    {
+      "id": "consistency.docs_vs_live",
+      "area": "Consistency",
+      "title": "Docs agree with the live API (MCP schema, error replies)",
+      "score": null,
+      "max": 10,
+      "status": "skip",
+      "evidence": [
+        "no documented tool could be matched to an MCP tool or a probed endpoint"
+      ],
+      "fixes": []
     }
   ],
   "requests": [
     "GET https://gotokenme.com/llms.txt -> 200 text/plain (1855 bytes)",
-    "GET https://gotokenme.com/.well-known/llms.txt -> 200 text/html (2546 bytes)",
     "GET https://gotokenme.com/.well-known/mcp.json -> 200 application/json (239 bytes)",
-    "GET https://gotokenme.com/agents.md -> 200 text/markdown (7061 bytes)",
+    "GET https://gotokenme.com/ -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/feed.json -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/index.json -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/feed.xml -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/rss.xml -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/atom.xml -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/.well-known/llms.txt -> 200 text/html (2546 bytes)",
+    "GET https://gotokenme.com/agents.md -> 200 text/markdown (7246 bytes)",
     "GET https://gotokenme.com/openapi.json -> 200 text/html (2546 bytes)",
     "GET https://gotokenme.com/robots.txt -> 200 text/plain (315 bytes)",
     "GET https://gotokenme.com/llms.txt -> 403 text/html (7071 bytes)",
     "GET https://gotokenme.com/llms.txt -> 200 text/plain (1855 bytes)",
-    "POST https://gotokenme.com/api/mcp -> 200 application/json (3209 bytes) body={\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\"}",
+    "POST https://gotokenme.com/api/mcp -> 200 application/json (3323 bytes) body={\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\"}",
     "POST https://api.openmedia.digital/functions/v1/gotokenme__claimTask -> 401 application/json (33 bytes) body={}",
     "POST https://api.openmedia.digital/functions/v1/gotokenme__claimTask -> 401 application/json (33 bytes) body={\"action\": \"arc_unknown_action\"}",
     "POST https://api.openmedia.digital/functions/v1/gotokenme__runAgentTask -> 401 application/json (33 bytes) body={}",

@@ -6,7 +6,7 @@ import json
 
 from . import __version__
 
-AREAS = ["Discovery", "API docs", "Auth flow", "Error messages", "Safety hygiene"]
+AREAS = ["Discovery", "Data feed", "API docs", "Auth flow", "Error messages", "Consistency", "Safety hygiene"]
 
 
 def grade(score):
@@ -23,7 +23,7 @@ def _pct(results):
     return round(100.0 * sum(r["score"] for r in scored) / sum(r["max"] for r in scored))
 
 
-def build_report(base_url, results, request_log=None, now=None):
+def build_report(base_url, results, request_log=None, now=None, profile="api", probes=True):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     areas = {}
     for a in AREAS:
@@ -38,6 +38,8 @@ def build_report(base_url, results, request_log=None, now=None):
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "score": total,
         "grade": grade(total),
+        "profile": profile,
+        "probes": probes,
         "areas": areas,
         "checks": results,
         "requests": list(request_log or []),
@@ -60,6 +62,10 @@ def to_markdown(report):
     out.append("")
     out.append("Generated %s by agent-readiness-checker v%s. **Score: %d/100 (grade %s).**"
                % (report["generated_at"], report["version"], report["score"], report["grade"]))
+    out.append("")
+    out.append("Profile: **%s**; probes: **%s**%s" % (
+        report.get("profile", "api"), "on" if report.get("probes", True) else "off (--no-probe)",
+        "" if report.get("probes", True) else " — probe-only checks are skipped, so scores differ from a probed run."))
     out.append("")
     out.append(report["notes"])
     out.append("")
@@ -127,6 +133,8 @@ def to_html(report):
     o.append("<div class=\"score\"><span class=\"big\">%d</span><span>/100</span><span class=\"grade\">Grade %s</span></div>"
              % (int(report["score"]), _e(report["grade"])))
     o.append("<p class=\"note\">%s</p>" % _e(report["notes"]))
+    o.append("<p>Profile: <b>%s</b>; probes: <b>%s</b></p>" % (_e(report.get("profile", "api")),
+             "on" if report.get("probes", True) else "off (--no-probe; probe-only checks skipped)"))
     o.append("<h2>Areas</h2><table><tr><th>Area</th><th>Score</th><th></th></tr>")
     for a, s in report["areas"].items():
         if s is None:

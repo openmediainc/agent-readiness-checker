@@ -1,15 +1,19 @@
 # Agent-readiness report: https://gotokenme.com
 
-Generated 2026-12-10T03:01:32Z by agent-readiness-checker v0.2.0. **Score: 79/100 (grade B).**
+Generated 2026-12-10T14:17:27Z by agent-readiness-checker v0.3.0. **Score: 79/100 (grade B).**
+
+Profile: **api**; probes: **on**
 
 Unauthenticated, read-only probes. A score is a snapshot of what a newcomer agent sees on this date, not a full security or quality review.
 
 | Area | Score |
 |---|---|
 | Discovery | 82/100 |
+| Data feed | n/a |
 | API docs | 100/100 |
 | Auth flow | 40/100 |
 | Error messages | 60/100 |
+| Consistency | n/a |
 | Safety hygiene | 100/100 |
 
 | Check | Status | Score |
@@ -24,6 +28,8 @@ Unauthenticated, read-only probes. A score is a snapshot of what a newcomer agen
 | Unauthenticated errors are clear and actionable | pass | 8/10 |
 | Missing token and bad token give different errors | warn | 4/10 |
 | No pipe-to-shell only path, no secrets in docs | pass | 10/10 |
+| Machine-readable data feed (feed.json / RSS / Atom) | skip | n/a |
+| Docs agree with the live API (MCP schema, error replies) | skip | n/a |
 
 ## Findings
 
@@ -38,7 +44,7 @@ Evidence:
 
 Evidence:
 - `GET https://gotokenme.com/.well-known/mcp.json -> 200 application/json (239 bytes)`
-- `GET https://gotokenme.com/agents.md -> 200 text/markdown (7061 bytes)`
+- `GET https://gotokenme.com/agents.md -> 200 text/markdown (7246 bytes)`
 - `GET https://gotokenme.com/openapi.json -> 200 text/html (2546 bytes)`
 - `GET https://gotokenme.com/robots.txt -> 200 text/plain (315 bytes)`
 - `Soft 404 (status 200 + HTML app shell) for: /openapi.json`
@@ -61,13 +67,13 @@ Suggested fixes:
 ### discovery.mcp_first_call: MCP server answers tools/list (pass)
 
 Evidence:
-- `POST https://gotokenme.com/api/mcp -> 200 application/json (3209 bytes)`
+- `POST https://gotokenme.com/api/mcp -> 200 application/json (3323 bytes)`
 - `4 tools listed without a token`
 
 ### docs.readable_without_js: Docs readable without running JavaScript (pass)
 
 Evidence:
-- `GET https://gotokenme.com/agents.md -> 200 text/markdown (7061 bytes): readable (7061 chars)`
+- `GET https://gotokenme.com/agents.md -> 200 text/markdown (7246 bytes): readable (7246 chars)`
 
 ### docs.endpoint_reference: Endpoints, fields and examples documented (pass)
 
@@ -116,3 +122,13 @@ Suggested fixes:
 Evidence:
 - `no 'curl | bash' instructions found`
 - `no secret-looking strings in public docs`
+
+### feed.machine_readable: Machine-readable data feed (feed.json / RSS / Atom) (skip)
+
+Evidence:
+- `no data feed found (optional for API platforms)`
+
+### consistency.docs_vs_live: Docs agree with the live API (MCP schema, error replies) (skip)
+
+Evidence:
+- `no documented tool could be matched to an MCP tool or a probed endpoint`

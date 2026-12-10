@@ -19,6 +19,10 @@ def parse_args(argv):
     p.add_argument("--docs-url", action="append", default=[],
                    help="extra docs page to check (repeatable), e.g. docs hosted on another domain")
     p.add_argument("--no-probe", action="store_true", help="only fetch docs; send no POST requests")
+    p.add_argument("--profile", choices=["auto", "api", "static-feed"], default="auto",
+                   help="api = platform with an API; static-feed = static data site (skips API-only checks, "
+                        "scores the feed); auto (default) picks static-feed when a feed exists and no "
+                        "llms.txt/mcp.json does")
     p.add_argument("--max-probes", type=int, default=3, help="max endpoints to probe (default 3)")
     p.add_argument("--format", choices=["md", "json", "html", "both"], default="md",
                    help="stdout format (default md); html is one self-contained page; both = md + json")
@@ -35,9 +39,9 @@ def main(argv=None, fetcher=None, stdout=None):
     base = args.base_url if "://" in args.base_url else "https://" + args.base_url
     fetcher = fetcher or Fetcher(user_agent=args.user_agent, timeout=args.timeout)
     ctx = Context(base, fetcher, endpoints=args.endpoint, probe=not args.no_probe, max_probes=args.max_probes,
-                  docs=args.docs_url)
+                  docs=args.docs_url, profile=args.profile)
     results = run_checks(ctx)
-    report = build_report(base, results, ctx.request_log)
+    report = build_report(base, results, ctx.request_log, profile=ctx.profile, probes=ctx.probe)
     md, js, page = to_markdown(report), to_json(report), to_html(report)
     if args.out_dir:
         os.makedirs(args.out_dir, exist_ok=True)

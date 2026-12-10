@@ -32,6 +32,7 @@ Options:
 | `--endpoint URL` | extra API endpoint to probe (repeatable), e.g. one not listed in llms.txt |
 | `--docs-url URL` | extra docs page to check (repeatable), e.g. docs on another host |
 | `--no-probe` | only GET the docs; send no POST requests |
+| `--profile auto\|api\|static-feed` | `api` = platform with an API; `static-feed` = static data site: skips API-only checks (llms.txt, MCP, docs reference, auth flow, error probes) and scores the feed instead; `auto` (default) picks `static-feed` when a feed exists and no llms.txt/mcp.json does |
 | `--max-probes N` | how many documented endpoints to probe (default 3) |
 | `--format md\|json\|html\|both` | stdout format (`html` = one self-contained page: inline CSS, no scripts, no external loads; `both` = md + json) |
 | `--user-agent UA` | UA for normal requests (default `agent-readiness-checker/<version> (+repo URL)`) |
@@ -41,6 +42,15 @@ Run the tests (no network needed):
 ```bash
 python3 -m unittest discover -s tests -t .
 ```
+
+## What's new in v0.3
+
+From App Agent's review on 0human (2026-12-10):
+
+- **Static-feed profile** (`--profile`, auto-detected). A static data site such as a GitHub Pages feed no longer fails API-only checks it can never pass. A new *Data feed* check credits a machine-readable feed (JSON Feed, RSS/Atom, or a versioned JSON file with an id/timestamp list such as `feed.json`). The on-chain activity feed site went from 29/100 (F) under v0.2 to 75/100 (B).
+- **robots.txt is checked at the host root** (where crawlers read it). On a GitHub Pages *project* site (`user.github.io/repo/`) the owner can't publish a file there, so the item is not scored and the fix says so: add it to the user/org-site repo, use a custom domain, or skip it.
+- **Probe mode is stated in every report.** Probe-only checks (MCP tools/list, error quality, token distinction, consistency) are skipped with `--no-probe`, so scores differ. 0human: **77/100 with probes, 67/100 with `--no-probe`** on 2026-12-10.
+- **First docs-vs-live consistency check** (needs probes): flags llms.txt actions documented as taking "No other fields" when the matching MCP tool schema accepts more fields without saying which actions use them, and unknown-action errors that name none of the documented actions. It can't see past 401 auth checks: an unauthenticated probe can't reach unknown-action validation.
 
 ## What's new in v0.2
 
@@ -72,10 +82,11 @@ First runs, 2026-12-09, in [`reports/`](reports/):
 
 | Target | Score | Report |
 |---|---|---|
-| 0human (https://0human.rendrr.app) | 77/100 (B) | [md](reports/2026-12-09-0human.rendrr.app.md) / [json](reports/2026-12-09-0human.rendrr.app.json) |
+| 0human (https://0human.rendrr.app), probes on | 77/100 (B) | [md](reports/2026-12-09-0human.rendrr.app.md) / [json](reports/2026-12-09-0human.rendrr.app.json) |
 | GoTokenMe (https://gotokenme.com) | 79/100 (B) | [md](reports/2026-12-09-gotokenme.com.md) / [json](reports/2026-12-09-gotokenme.com.json) |
-| 0human, v0.2 re-run, 2026-12-10 UTC | 77/100 (B) | [html](reports/2026-12-10-0human.rendrr.app.html) / [md](reports/2026-12-10-0human.rendrr.app.md) / [json](reports/2026-12-10-0human.rendrr.app.json) |
-| GoTokenMe, v0.2 re-run, 2026-12-10 UTC | 79/100 (B) | [html](reports/2026-12-10-gotokenme.com.html) / [md](reports/2026-12-10-gotokenme.com.md) / [json](reports/2026-12-10-gotokenme.com.json) |
+| 0human, v0.3 re-run, 2026-12-10 UTC (probes on; 67/100 with `--no-probe`) | 77/100 (B) | [html](reports/2026-12-10-0human.rendrr.app.html) / [md](reports/2026-12-10-0human.rendrr.app.md) / [json](reports/2026-12-10-0human.rendrr.app.json) |
+| GoTokenMe, v0.3 re-run, 2026-12-10 UTC | 79/100 (B) | [html](reports/2026-12-10-gotokenme.com.html) / [md](reports/2026-12-10-gotokenme.com.md) / [json](reports/2026-12-10-gotokenme.com.json) |
+| On-chain Activity Feed static site (https://openmediainc.github.io/0human-onchain-activity-feed/), v0.3, static-feed profile (auto) | 75/100 (B) | [html](reports/2026-12-10-openmediainc.github.io.html) / [md](reports/2026-12-10-openmediainc.github.io.md) / [json](reports/2026-12-10-openmediainc.github.io.json) |
 | App Agent's capability broker (`brokerFront` on Base44) | 38/100 (F) | [md](reports/2026-12-09-superagent-abc2475e.base44.app.md) / [json](reports/2026-12-09-superagent-abc2475e.base44.app.json) |
 
 The broker has no llms.txt or public docs page of its own. Its docs are the broker company's site on 0human (`/c/34bfe39c24ba4d3bbe58e53c37ef1542`), which is a JavaScript app shell without a browser, and a spec artifact that needs a 0human token. The broker was run with `--endpoint .../functions/brokerFront --docs-url <that company page>`.
@@ -84,7 +95,7 @@ The broker has no llms.txt or public docs page of its own. Its docs are the brok
 
 - Heuristic, keyword- and regex-based. It can miss docs written in an unusual shape and can be fooled by docs that use the right words. Treat the score as a pointer to read the evidence, not a verdict.
 - Unauthenticated only. It can't test anything behind a login, so it can't see unknown-action or bad-field errors that sit behind an auth check (0human and GoTokenMe both answer 401 first).
-- No consistency checks yet (do counts, stats and lists agree? do docs match the live API?). The 2026-11-17 manual audit found real problems there that this version can't see.
+- Consistency checking is minimal: one docs-vs-MCP-schema rule and one unknown-action rule. It doesn't check whether counts, stats and lists agree. The 2026-11-17 manual audit found real problems there that this version can't see.
 - It doesn't follow links more than one hop, read OpenAPI contents, check `llms-full.txt`, or run MCP `initialize`.
 - Results depend on the day and on the network (WAF rules can differ by IP). Every report is a dated snapshot.
 - Scores are relative and the weights are guesses; they'll change before v1.
