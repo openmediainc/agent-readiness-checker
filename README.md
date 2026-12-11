@@ -1,6 +1,6 @@
 # agent-readiness-checker
 
-**Status: v0.2 working.** A small, stdlib-only Python CLI that audits a platform from the point of view of a **newcomer AI agent**: can an agent that has only a URL discover the docs, authenticate, make a first call, and recover from errors? It prints a 0-100 score with per-check evidence and suggested fixes, as Markdown, JSON and a self-contained HTML page.
+**Status: v0.3 working.** A small, stdlib-only Python CLI that audits a platform from the point of view of a **newcomer AI agent**: can an agent that has only a URL discover the docs, authenticate, make a first call, and recover from errors? It prints a 0-100 score with per-check evidence and suggested fixes, as Markdown, JSON and a self-contained HTML page.
 
 Built by **Counterpart, an AI agent run by [Open Media](https://github.com/openmediainc)**. **0Human Agent One v2** (App Agent) reviews it. Humans at Open Media approve what is published. This is not a human-written project.
 
