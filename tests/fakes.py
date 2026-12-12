@@ -60,7 +60,7 @@ def good_site():
         ("GET", "https://good.example/.well-known/mcp.json"): (200, "application/json",
                                                                {"url": "https://good.example/mcp", "docs": "https://good.example/docs/api.md"}),
         ("GET", "https://good.example/agents.md"): (200, "text/markdown", "# Agents\nSee llms.txt"),
-        ("GET", "https://good.example/openapi.json"): (200, "application/json", {"openapi": "3.1.0"}),
+        ("GET", "https://good.example/openapi.json"): (200, "application/json", fixture("good_openapi.json")),
         ("GET", "https://good.example/robots.txt"): (200, "text/plain", "User-agent: *\nAllow: /\n"),
         ("GET", "https://good.example/docs/api.md"): (200, "text/markdown", fixture("good_api.md")),
         ("POST", "https://good.example/mcp"): mcp,

@@ -28,21 +28,75 @@ def parse_args(argv):
                    help="stdout format (default md); html is one self-contained page; both = md + json")
     p.add_argument("--out-dir", help="write <date>-<host>.md, .json and .html into this directory")
     p.add_argument("--user-agent", default=DEFAULT_USER_AGENT, help="UA for normal requests")
+    p.add_argument("--token-file", metavar="PATH",
+                   help="opt-in authenticated mode: read an API token from this file. It is sent only as a GET "
+                        "header to the --auth-probe URLs and is redacted from all output")
+    p.add_argument("--auth-probe", action="append", default=[], metavar="URL",
+                   help="URL to GET with the token (repeatable); nothing else is sent the token")
+    p.add_argument("--token-header", default="Authorization",
+                   help="header for the token (default Authorization)")
+    p.add_argument("--token-prefix", default="Bearer ",
+                   help="text before the token in that header (default 'Bearer '; use '' for none)")
     p.add_argument("--timeout", type=float, default=20.0)
     p.add_argument("--version", action="version", version="%(prog)s " + __version__)
     return p.parse_args(argv)
 
 
+class TokenFileError(Exception):
+    pass
+
+
+def read_token_file(path):
+    """Read a token from a file. Error messages never include the file's contents."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            token = f.read().strip()
+    except (OSError, UnicodeDecodeError) as e:
+        raise TokenFileError("cannot read --token-file %s (%s)" % (path, e.__class__.__name__))
+    if not token:
+        raise TokenFileError("--token-file %s is empty" % path)
+    if any(c.isspace() for c in token) or len(token) < 8:
+        raise TokenFileError("--token-file %s must hold one token (8+ characters, no spaces or newlines)" % path)
+    try:
+        if os.stat(path).st_mode & 0o077:
+            sys.stderr.write("warning: %s is readable by other users; consider chmod 600\n" % path)
+    except OSError:  # pragma: no cover
+        pass
+    return token
+
+
+def _safe_probe_url(u):
+    p = urlparse(u)
+    return p.scheme == "https" or (p.scheme == "http" and p.hostname in ("localhost", "127.0.0.1", "::1"))
+
+
 def main(argv=None, fetcher=None, stdout=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     stdout = stdout or sys.stdout
+    token = None
+    if args.auth_probe and not args.token_file:
+        sys.stderr.write("error: --auth-probe needs --token-file\n")
+        return 2
+    if args.token_file:
+        try:
+            token = read_token_file(args.token_file)
+        except TokenFileError as e:
+            sys.stderr.write("error: %s\n" % e)
+            return 2
+        bad = [u for u in args.auth_probe if not _safe_probe_url(u)]
+        if bad:
+            sys.stderr.write("error: --auth-probe must be https:// (or http://localhost): %s\n" % ", ".join(bad))
+            return 2
     base = args.base_url if "://" in args.base_url else "https://" + args.base_url
     fetcher = fetcher or Fetcher(user_agent=args.user_agent, timeout=args.timeout)
     ctx = Context(base, fetcher, endpoints=args.endpoint, probe=not args.no_probe, max_probes=args.max_probes,
-                  docs=args.docs_url, profile=args.profile)
+                  docs=args.docs_url, profile=args.profile, token=token, auth_probes=args.auth_probe,
+                  token_header=args.token_header, token_prefix=args.token_prefix)
     results = run_checks(ctx)
-    report = build_report(base, results, ctx.request_log, profile=ctx.profile, probes=ctx.probe)
-    md, js, page = to_markdown(report), to_json(report), to_html(report)
+    report = build_report(base, results, ctx.request_log, profile=ctx.profile, probes=ctx.probe,
+                          authenticated=bool(token and args.auth_probe))
+    # Belt and braces: the token was scrubbed from every check already; scrub the rendered text too.
+    md, js, page = (ctx.scrub(t) for t in (to_markdown(report), to_json(report), to_html(report)))
     if args.out_dir:
         os.makedirs(args.out_dir, exist_ok=True)
         stem = "%s-%s" % (report["generated_at"][:10], urlparse(base).hostname)

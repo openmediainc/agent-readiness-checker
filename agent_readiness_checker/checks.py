@@ -2,15 +2,18 @@
 
     {id, area, title, score (0-10 or None when skipped), status, evidence[], fixes[]}
 
-All probes are unauthenticated. The only request bodies sent are ``{}``, an
-unknown action name and an obviously fake token, so no check can create,
-buy or change anything on the target.
+Probes are unauthenticated by default. The only request bodies sent are ``{}``,
+an unknown action name and an obviously fake token, so no check can create,
+buy or change anything on the target. With ``--token-file`` the token is sent
+only as a GET header to the ``--auth-probe`` URLs the user names, and it is
+scrubbed from every evidence string and log line before a report is built.
 """
 
 import json
 import re
 from urllib.parse import urljoin, urlparse
 
+from . import openapi
 from .textutil import (extract_endpoints, extract_links, find_secret_like,
                        html_visible_text, is_spa_shell, redact)
 
@@ -46,7 +49,13 @@ def describe(r):
 
 class Context:
     def __init__(self, base_url, fetcher, endpoints=None, probe=True, max_docs=5, max_probes=3, docs=None,
-                 profile="auto"):
+                 profile="auto", token=None, auth_probes=None, token_header="Authorization",
+                 token_prefix="Bearer "):
+        self.token = token or None  # never logged; see scrub()
+        self.auth_probes = list(auth_probes or [])
+        self.token_header = token_header
+        self.token_prefix = token_prefix
+        self.openapi = None     # parsed OpenAPI/Swagger spec, if one was found
         self.base_url = base_url.rstrip("/") + "/"
         self.profile = profile  # "auto", "api" or "static-feed"; resolved by run_checks()
         self.feed = None        # {"url", "kind", "items"} of the data feed that was found
@@ -95,8 +104,30 @@ class Context:
         self.request_log.append(describe(r) + " body=" + json.dumps(body))
         return r
 
+    def get_authenticated(self, url):
+        """GET with the user's token. Not cached; the log line says only that a token was sent."""
+        r = self.fetcher.get(url, headers={self.token_header: self.token_prefix + self.token})
+        self.request_log.append(describe(r) + " [token from --token-file sent; redacted]")
+        return r
+
+    def scrub(self, text):
+        """Remove the user's token (and its common encodings) from a string."""
+        if not self.token or not isinstance(text, str):
+            return text
+        for form in token_forms(self.token):
+            text = text.replace(form, "[REDACTED-TOKEN]")
+        return text
+
     def all_doc_text(self):
         return "\n".join([self.llms_text] + list(self.doc_texts.values()))
+
+
+def token_forms(token):
+    """The token as written, plus forms it could take inside a JSON, HTML or URL-encoded report."""
+    import html as _html
+    from urllib.parse import quote
+    forms = {token, json.dumps(token)[1:-1], _html.escape(token, quote=True), quote(token, safe="")}
+    return sorted((f for f in forms if f), key=len, reverse=True)
 
 
 def _real_text(r, want_json=False):
@@ -527,7 +558,7 @@ def check_safety_hygiene(ctx):
 
 FEED_PATHS = ["/feed.json", "/index.json", "/feed.xml", "/rss.xml", "/atom.xml"]
 API_ONLY = {"discovery.mcp_first_call", "docs.readable_without_js", "docs.endpoint_reference",
-            "auth.flow_documented", "errors.quality", "errors.token_distinction"}
+            "auth.flow_documented", "errors.quality", "errors.token_distinction", "docs.openapi"}
 
 
 def find_feed(ctx):
@@ -686,6 +717,102 @@ def check_docs_vs_live(ctx):
     return result("consistency.docs_vs_live", "Consistency", title, 10 - 2 * min(issues, 5), ev, fixes)
 
 
+# ---------------------------------------------------------------- OpenAPI
+
+def check_openapi(ctx):
+    title = "OpenAPI spec discoverable and useful"
+    cid = "docs.openapi"
+    urls = openapi.candidate_urls(ctx.llms_text, ctx.llms_url, ctx.doc_texts, ctx.mcp, ctx.url)[:8]
+    ev, fixes = [], []
+    yaml_hit, gated, soft = None, [], []
+    for u in urls:
+        r = ctx.get(u)
+        if not r.ok:
+            ev.append(describe(r))
+            if r.status in (401, 403):
+                gated.append(u)
+            continue
+        if r.looks_html():
+            ev.append(describe(r) + ": HTML page, not a spec")
+            soft.append(u)
+            continue
+        spec, err = openapi.parse_json_spec(r.body)
+        if spec is not None:
+            ctx.openapi = spec
+            ev.append(describe(r) + ": parsed")
+            if len(r.body) >= 512 * 1024:
+                ev.append("spec is at least 512 KB; the checker read only the first 512 KB")
+            pts, sev, sfix = openapi.score_spec(spec)
+            ev += sev
+            fixes += sfix
+            documented = [e for e in extract_endpoints(ctx.all_doc_text()) if not UNSAFE_NAME.search(e)]
+            if documented:
+                missing = openapi.documented_paths_not_in_spec(spec, documented)
+                if missing:
+                    ev.append("consistency (not scored): %d of %d endpoints named in the docs are not in the spec: %s"
+                              % (len(missing), len(documented), ", ".join(missing[:4])))
+                    fixes.append("Keep the spec and llms.txt/docs in step: every documented endpoint should "
+                                 "appear in the spec's paths.")
+                else:
+                    ev.append("consistency (not scored): all %d endpoints named in the docs are in the spec"
+                              % len(documented))
+            return result(cid, "API docs", title, 2 + pts, ev, fixes)
+        if openapi.looks_yaml_spec(r.body):
+            if yaml_hit is None:
+                yaml_hit = (u, r)
+            ev.append(describe(r) + ": yaml spec found, not parsed")
+            continue
+        ev.append(describe(r) + ": " + err)
+    if yaml_hit is not None:
+        pts, yev = openapi.yaml_text_scan(yaml_hit[1].body)
+        return result(cid, "API docs", title, pts, ev + yev,
+                      ["Also publish the spec as JSON (e.g. /openapi.json); many agents and this checker have no "
+                       "YAML parser."])
+    ev.append("no OpenAPI spec found (tried %d URLs: links named openapi/swagger in llms.txt and docs, then %s)"
+              % (len(urls), ", ".join(openapi.COMMON_PATHS)))
+    if gated:
+        ev.append("401/403 at: %s (either a spec sits behind auth, or the host answers 401 for every unknown "
+                  "path; a newcomer agent can't tell which)" % ", ".join(gated[:2]))
+        fixes.append("If there is a spec, serve it without auth (it describes the API, it is not the API); "
+                     "answer 404, not 401, for paths that don't exist.")
+    if soft:
+        ev.append("soft 404 (200 + HTML) at: " + ", ".join(soft[:3]))
+    fixes.append("Publish an OpenAPI 3 JSON spec at /openapi.json (with servers, securitySchemes, a description "
+                 "and error responses per operation) and link it from llms.txt.")
+    return result(cid, "API docs", title, 0, ev, fixes)
+
+
+# ---------------------------------------------------------------- authenticated read (opt-in)
+
+def check_authenticated_read(ctx):
+    title = "Authenticated read works with a token (opt-in, --token-file)"
+    cid = "auth.authenticated_read"
+    if not ctx.token:
+        return result(cid, "Auth flow", title, None, ["not run: unauthenticated mode (default)"], [])
+    if not ctx.auth_probes:
+        return result(cid, "Auth flow", title, None,
+                      ["a token file was given but no --auth-probe URL, so the token was not sent anywhere"], [])
+    ev, fixes, scores = [], [], []
+    for u in ctx.auth_probes:
+        anon = ctx.get(u)
+        authd = ctx.get_authenticated(u)
+        ev.append("no token: " + describe(anon))
+        ev.append("with token: " + describe(authd) + " body: " + redact(ctx.scrub(authd.body), 120))
+        if authd.ok and not authd.looks_html():
+            s = 10 if authd.json() is not None else 8
+            if anon.ok and anon.body == authd.body:
+                ev.append("same reply with and without the token: this URL may not need auth at all")
+            scores.append(s)
+        elif authd.status in (401, 403):
+            scores.append(2)
+            fixes.append("The token was rejected on %s; check it is current and that the docs say which header "
+                         "it goes in." % u)
+        else:
+            scores.append(4 if authd.ok else 3)
+            fixes.append("An authenticated GET on %s did not return a machine-readable reply." % u)
+    return result(cid, "Auth flow", title, sum(scores) / len(scores), ev, fixes)
+
+
 def resolve_profile(ctx):
     if ctx.profile in ("api", "static-feed"):
         return ctx.profile
@@ -708,7 +835,9 @@ ALL_CHECKS = [
     check_mcp_first_call,
     check_docs_readable,
     check_endpoint_reference,
+    check_openapi,
     check_auth_flow,
+    check_authenticated_read,
     check_error_quality,
     check_token_distinction,
     check_safety_hygiene,
@@ -725,4 +854,9 @@ def run_checks(ctx, checks=None):
         if ctx.static and r["id"] in API_ONLY:
             r = _skip_api_only(r)
         out.append(r)
+    if ctx.token:
+        for r in out:
+            r["evidence"] = [ctx.scrub(e) for e in r["evidence"]]
+            r["fixes"] = [ctx.scrub(f) for f in r["fixes"]]
+        ctx.request_log[:] = [ctx.scrub(l) for l in ctx.request_log]
     return out

@@ -23,7 +23,14 @@ def _pct(results):
     return round(100.0 * sum(r["score"] for r in scored) / sum(r["max"] for r in scored))
 
 
-def build_report(base_url, results, request_log=None, now=None, profile="api", probes=True):
+NOTE_ANON = ("Unauthenticated, read-only probes. A score is a snapshot of what a newcomer agent "
+             "sees on this date, not a full security or quality review.")
+NOTE_AUTH = ("Authenticated mode (--token-file): the token was sent only as a GET header to the --auth-probe "
+             "URLs and is redacted from this report. All other probes were unauthenticated. A score is a "
+             "snapshot on this date, not a full security or quality review.")
+
+
+def build_report(base_url, results, request_log=None, now=None, profile="api", probes=True, authenticated=False):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     areas = {}
     for a in AREAS:
@@ -40,11 +47,11 @@ def build_report(base_url, results, request_log=None, now=None, profile="api", p
         "grade": grade(total),
         "profile": profile,
         "probes": probes,
+        "authenticated": bool(authenticated),
         "areas": areas,
         "checks": results,
         "requests": list(request_log or []),
-        "notes": "Unauthenticated, read-only probes. A score is a snapshot of what a newcomer agent "
-                 "sees on this date, not a full security or quality review.",
+        "notes": NOTE_AUTH if authenticated else NOTE_ANON,
     }
 
 

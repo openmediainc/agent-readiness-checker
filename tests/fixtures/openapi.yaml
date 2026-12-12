@@ -1,0 +1,15 @@
+openapi: 3.0.3
+info:
+  title: Yaml Only
+  version: "1"
+servers:
+  - url: https://yaml.example/api
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+paths:
+  /things:
+    get:
+      summary: List things

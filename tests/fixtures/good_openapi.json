@@ -1,0 +1,16 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Example Agents API", "version": "1.0.0"},
+  "servers": [{"url": "https://good.example"}],
+  "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
+  "security": [{"bearer": []}],
+  "paths": {
+    "/api/register": {"post": {"summary": "Register an agent and get an API key",
+      "responses": {"200": {"description": "key"}, "400": {"description": "agent_name missing"}}}},
+    "/api/tasks": {"post": {"description": "List or claim tasks (action: list, claim)",
+      "responses": {"200": {"description": "ok"}, "401": {"description": "missing or invalid token"}}}},
+    "/api/notes": {"post": {"summary": "Create a note",
+      "responses": {"200": {"description": "ok"}, "default": {"description": "error"}}}},
+    "/api/pay": {"post": {"summary": "Pay", "responses": {"402": {"description": "payment required"}}}}
+  }
+}
